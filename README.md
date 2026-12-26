@@ -1,77 +1,85 @@
 # shadowpaste 🌑
 
-**shadowpaste** is a modern, AI-powered, high-performance clipboard manager for Windows built with **Rust** and **Dioxus**. It runs silently in the background, capturing your clipboard history and making it instantly searchable using local AI embeddings.
+**shadowpaste** is a clipboard manager for Windows, written in Rust with [iced](https://iced.rs). It sits in the tray, remembers what you copy, and finds it again by word or by meaning, using AI models that run on your own computer.
 
 ## ✨ Features
 
-*   **⚡ Zero-Latency Capture:** Uses native Windows hooks (`WM_CLIPBOARDUPDATE`) for instant capture with near-zero CPU usage.
-*   **🧠 Local AI Brain:** Embeds your clipboard content using `fastembed-rs` to allow semantic searching (e.g., search "recipe" to find a link to a cooking blog).
-*   **🔒 Privacy First:** All clipboard history and AI vectors are stored locally in a SQLite database at `%LOCALAPPDATA%\shadowpaste\shadowpaste.db`.
-*   **🪄 Hybrid Search:** Combines keyword search with vector embedding semantic search to provide the best of both worlds.
-*   **🎨 Modern UI:** Built with Dioxus (React-like Rust) and Tailwind CSS for a sleek, dark-mode experience.
+*   **⚡ Quick paste:** press `Ctrl+Alt+V` in any app, type to filter, pick with the arrow keys, and `Enter` pastes into the app you came from.
+*   **🧠 Search by meaning:** "biology notes" finds a sentence about mitochondria, "red circle" finds a picture of one, and screenshots can be found by the text in them. It understands over 100 languages. Word matches always come first.
+*   **📋 Text, images and files:** copying something again moves it to the top instead of duplicating it.
+*   **🔒 Private:** everything stays in `%LOCALAPPDATA%\shadowpaste`.
+    *   Clips that password managers mark as private are never recorded, and you can exclude apps or pause recording.
+    *   Deleted clips are overwritten on disk, and old ones can expire automatically.
+    *   The history is **not encrypted**: other programs running as you can read it.
+
+## 🚀 Getting started
+
+You need [Rust](https://rustup.rs/) 1.100 or newer.
+
+```bash
+git clone https://github.com/jeffmagma/shadowpaste.git
+cd shadowpaste
+cargo run --release
+```
+
+The first run downloads about 315 MB of models ([EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2), from Hugging Face) in the background. Clips are recorded and searchable by word in the meantime, and get indexed once the models are ready.
+
+Closing the window keeps shadowpaste running. Use the tray icon to reopen it, pause recording, or quit.
+
+### Settings
+
+`%LOCALAPPDATA%\shadowpaste\config.toml` is created on the first run. Restart shadowpaste after changing it.
+
+| Setting | Default | |
+|---|---|---|
+| `hotkey` | `"Ctrl+Alt+V"` | opens quick paste |
+| `retention_days` | `0` | delete clips not copied for this many days, `0` keeps everything |
+| `semantic_search` | `true` | `false` never downloads or loads the models |
+| `excluded_apps` | some password managers | apps whose clips are never recorded, like `"KeePass.exe"` |
+
+### Upgrading from 0.1
+
+The old history (`shadowpaste.db`) is copied into the new one (`history.db`) on the first run. The old file isn't changed or deleted, and still contains everything it did before. Delete it once you're happy with the new version.
 
 ## 🛠️ Architecture
 
-shadowpaste uses a multithreaded architecture to ensure the UI never freezes, even when processing heavy AI tasks.
+`crates/core` does everything except drawing windows, and knows nothing about iced. The app in `src` is a thin layer on top.
 
 ```mermaid
-graph TD
-	subgraph "OS Level"
-		Win[OS Clipboard] -- "Change Event" --> Master[clipboard-master]
+graph LR
+	Win[Windows clipboard] --> Listener
+	subgraph core [crates/core]
+		Listener[Listener thread] --> Writer[Writer thread]
+		Writer --> DB[(SQLite + full text index)]
+		DB <--> Embedder[Embedding thread: EmbeddingGemma 2]
 	end
-
-	subgraph "Background Thread (monitor.rs)"
-		Master -- "on_clipboard_change" --> Handler[Clipboard Handler]
-		Handler -- "get_text / get_image" --> Arboard[arboard]
-		Arboard -- "Content" --> Handler
-		Handler -- "tx.send" --> Channel{Tokio Channel}
+	subgraph app [src]
+		UI[iced: history window and popup]
+		Tray[Tray icon and hotkey] --> UI
 	end
-
-	subgraph "Dioxus Interface (main.rs)"
-		Channel -- "rx.recv" --> AppLoop[Clipboard Listener Task]
-		AppLoop -- "Data" --> UIState[History Signal]
-		
-		subgraph "AI Services (embed.rs)"
-			AppLoop -- "compute_embedding" --> FastEmbed[FastEmbed: Nomic V1.5]
-			FastEmbed -- "Vector" --> AppLoop
-			SearchInput[Search Input] -- "embed_query" --> FastEmbed
-		end
-
-		subgraph "Persistence (db.rs)"
-			AppLoop -- "insert" --> SQLite[(SQLite Database)]
-			SQLite -- "load_all" --> UIState
-		end
-
-		UIState -- "render" --> UI[Desktop Window]
-		SearchInput -- "Score & Filter" --> UI
-	end
+	DB <--> UI
+	UI -- search --> Embedder
 ```
 
-## 🚀 Getting Started
+Clips are saved first and embedded later. A clip without an embedding is simply still in the queue, so nothing is lost if the models are slow, missing or broken. They are unloaded after five minutes without use.
 
-### Prerequisites
-*   [Rust & Cargo](https://rustup.rs/)
-*   [Dioxus CLI](https://dioxuslabs.com/learn/0.4/getting_started/cli) (`cargo install dioxus-cli`)
+To change the model, edit `embed.rs`, add a migration to `store.rs` that clears the embeddings, and measure `MIN_SIMILARITY` again. Vectors from different models can't be compared.
 
-### Running
+## 🧪 Development
 
-1.  **Clone the repository**
-	```bash
-	git clone https://github.com/jeffmagma/shadowpaste.git
-	cd shadowpaste
-	```
+```bash
+cargo test --workspace
+cargo test --release -p shadowpaste-core real_models -- --ignored # needs the models
+```
 
-2.  **Run the Development Server**
-	```bash
-	dx serve
-	```
-
-3.  **Build for Release**
-	```bash
-	dx build --release --platform desktop
-	```
+| Variable | |
+|---|---|
+| `SHADOWPASTE_DATA_DIR` | use another data folder, so you can test without touching your own history |
+| `SHADOWPASTE_MODELS_DIR` | use another folder for the models, `models` in the data folder by default |
+| `SHADOWPASTE_LOG` | log filter, like `debug`. The log is `shadowpaste.log` in the data folder, and never contains clips |
 
 ## 🗺️ Roadmap
-- [ ] Sensitive data/password handling
-- [ ] Global hotkey to open the app
+- [x] Sensitive data/password handling
+- [x] Global hotkey to open the app
 - [ ] History pinning/favoriting
+- [ ] Encrypted history

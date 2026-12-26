@@ -1,0 +1,35 @@
+[package]
+name = "shadowpaste-core"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.100"
+description = "Clipboard capture, storage, search and embeddings for shadowpaste. Contains no UI code."
+
+[dependencies]
+anyhow = "1"
+arboard = "3.6"
+chrono = "0.4"
+clipboard-master = "4"
+clipboard-win = { version = "5.4", features = ["std"] }
+dirs = "7"
+image = { version = "0.25", default-features = false, features = ["png"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing", "download-binaries", "tls-native", "api-24"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+tokenizers = "1"
+toml = "1"
+tracing = "0.1"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+windows-sys = { version = "0.101", features = [
+	"Win32_Foundation",
+	"Win32_System_DataExchange",
+	"Win32_System_Threading",
+	"Win32_UI_WindowsAndMessaging",
+] }
+
+# only used to read images out of the old database
+base64 = "0.23"
+
+[dev-dependencies]
+tempfile = "3"
